@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hand Gesture Particle System</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            user-select: none;
+        }
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none; /* Let clicks pass through if needed */
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .header {
+            text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+        }
+        h1 {
+            margin: 0 0 5px 0;
+            font-size: 24px;
+            letter-spacing: 1px;
+            font-weight: 300;
+        }
+        .subtitle {
+            font-size: 14px;
+            color: #aaa;
+        }
+        .controls-info {
+            background: rgba(20, 20, 20, 0.7);
+            padding: 15px;
+            border-radius: 12px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+            max-width: 300px;
+        }
+        .controls-info p {
+            margin: 8px 0;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+        }
+        .icon {
+            display: inline-block;
+            width: 24px;
+            height: 24px;
+            margin-right: 10px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 50%;
+            text-align: center;
+            line-height: 24px;
+            font-size: 12px;
+        }
+        #status-indicator {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px 20px;
+            border-radius: 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ff3366;
+            box-shadow: 0 0 10px #ff3366;
+            transition: all 0.3s ease;
+        }
+        .dot.active {
+            background: #00ffcc;
+            box-shadow: 0 0 10px #00ffcc;
+        }
+        #current-shape-display {
+            font-size: 24px;
+            font-weight: bold;
+            color: #00ffcc;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-top: 20px;
+            text-shadow: 0 0 15px rgba(0, 255, 204, 0.5);
+            transition: transform 0.2s ease;
+        }
+        
+        /* Camera View Styles */
+        #camera-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 240px;
+            height: 180px;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+            z-index: 20;
+            background: #111;
+        }
+        
+        .input_video, #output_canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror effect */
+        }
+        
+        #output_canvas {
+            pointer-events: none;
+        }
+
+        #cam-toggle-btn {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(20, 20, 20, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            color: #fff;
+            padding: 6px 14px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 600;
+            font-family: inherit;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 30;
+            backdrop-filter: blur(5px);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            white-space: nowrap;
+        }
+
+        #cam-toggle-btn:hover {
+            background: rgba(0, 255, 204, 0.25);
+            border-color: #00ffcc;
+            box-shadow: 0 0 12px rgba(0, 255, 204, 0.4);
+            transform: translateX(-50%) scale(1.05);
+        }
+
+        #cam-toggle-btn active {
+            transform: translateX(-50%) scale(0.95);
+        }
+    </style>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- MediaPipe Hands & Drawing Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    
+    <div id="camera-container">
+        <video class="input_video" autoplay playsinline></video>
+        <canvas id="output_canvas"></canvas>
+        <button id="cam-toggle-btn"><span>🛑</span> Stop Camera</button>
+    </div>
+
+    <div id="ui-layer">
+        <div class="header">
+            <h1>Particle Kinetics</h1>
+            <div class="subtitle">Interactive 3D Hand Tracking</div>
+            <div id="current-shape-display">SPHERE</div>
+        </div>
+        
+        <div class="controls-info">
+            <p><span class="icon">🤏</span> <strong>Pinch:</strong> Change Shape</p>
+            <p><span class="icon">🖐️</span> <strong>Open/Close Hand:</strong> Expand/Contract</p>
+            <p><span class="icon">✋</span> <strong>Move Hand:</strong> Rotate System</p>
+        </div>
+
+        <div id="status-indicator">
+            <div class="dot" id="cam-status"></div>
+            <span id="status-text">Initializing Camera & Models...</span>
+        </div>
+    </div>
+
+    <script>
+        // --- THREE.JS SETUP ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        // Add subtle fog for depth
+        scene.fog = new THREE.FogExp2(0x000000, 0.0015);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 250;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        // Use additive blending in material, set clear color to dark
+        renderer.setClearColor(0x05050a, 1);
+        container.appendChild(renderer.domElement);
+
+        // --- PARTICLE SYSTEM CONFIG ---
+        const PARTICLE_COUNT = 15000;
+        const geometry = new THREE.BufferGeometry();
+        
+        // Arrays for attributes
+        const positions = new Float32Array(PARTICLE_COUNT * 3);
+        const colors = new Float32Array(PARTICLE_COUNT * 3);
+        const sizes = new Float32Array(PARTICLE_COUNT);
+        
+        // We will store target positions for smooth morphing
+        let targetPositions = new Float32Array(PARTICLE_COUNT * 3);
+        let targetColors = new Float32Array(PARTICLE_COUNT * 3);
+
+        // --- SHAPE GENERATORS ---
+        const Shapes = {
+            SPHERE: 0,
+            HEART: 1,
+            SATURN: 2,
+            FLOWER: 3,
+            FIREWORKS: 4,
+            UNIVERSE: 5
+        };
+        const ShapeNames = ["Sphere", "Heart", "Saturn", "Flower", "Fireworks", "Universe"];
+        let currentShapeIdx = Shapes.SPHERE;
+
+        // Helper to get random point on sphere
+        function randomSpherePoint(x0, y0, z0, radius) {
+            var u = Math.random();
+            var v = Math.random();
+            var theta = 2 * Math.PI * u;
+            var phi = Math.acos(2 * v - 1);
+            var x = x0 + (radius * Math.sin(phi) * Math.cos(theta));
+            var y = y0 + (radius * Math.sin(phi) * Math.sin(theta));
+            var z = z0 + (radius * Math.cos(phi));
+            return [x, y, z];
+        }
+
+        // Generate target formations
+        function generateShape(shapeType) {
+            const tempPositions = new Float32Array(PARTICLE_COUNT * 3);
+            const tempColors = new Float32Array(PARTICLE_COUNT * 3);
+            const color = new THREE.Color();
+
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                let x, y, z;
+                let i3 = i * 3;
+
+                switch (shapeType) {
+                    case Shapes.SPHERE:
+                        // Hollow sphere with some internal particles
+                        const radius = Math.random() > 0.8 ? (Math.random() * 80) : 100;
+                        [x, y, z] = randomSpherePoint(0, 0, 0, radius);
+                        // Blue/Cyan theme
+                        color.setHSL(0.55 + Math.random() * 0.1, 0.8, 0.5 + Math.random() * 0.3);
+                        break;
+
+                    case Shapes.HEART:
+                        // Heart math formula
+                        const t = (Math.random() * Math.PI * 2);
+                        const s = Math.random();
+                        const scale = 7 + (s * 3); // some thickness
+                        x = 16 * Math.pow(Math.sin(t), 3) * scale;
+                        y = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * scale;
+                        z = (Math.random() - 0.5) * 30; // depth
+                        // Red/Pink theme
+                        color.setHSL(0.9 + Math.random() * 0.1, 0.9, 0.5 + Math.random() * 0.3);
+                        break;
+
+                    case Shapes.SATURN:
+                        if (i < PARTICLE_COUNT * 0.6) {
+                            // Planet body
+                            [x, y, z] = randomSpherePoint(0, 0, 0, 60);
+                            color.setHSL(0.1 + Math.random() * 0.05, 0.8, 0.5); // Orange/Yellow
+                        } else {
+                            // Ring
+                            const rAngle = Math.random() * Math.PI * 2;
+                            const rDist = 90 + Math.random() * 50;
+                            x = Math.cos(rAngle) * rDist;
+                            y = (Math.random() - 0.5) * 5; // thin ring
+                            z = Math.sin(rAngle) * rDist;
+                            // Tilt the ring
+                            const tilt = 0.5;
+                            const tempY = y * Math.cos(tilt) - z * Math.sin(tilt);
+                            const tempZ = y * Math.sin(tilt) + z * Math.cos(tilt);
+                            y = tempY; z = tempZ;
+                            color.setHSL(0.15 + Math.random() * 0.1, 0.9, 0.7); // Lighter ring
+                        }
+                        break;
+
+                    case Shapes.FLOWER:
+                        // Rose curve
+                        const k = 5; // number of petals
+                        const theta = Math.random() * Math.PI * 2 * 10;
+                        const rr = 120 * Math.sin(k * theta) * (0.5 + Math.random() * 0.5);
+                        x = rr * Math.cos(theta);
+                        y = rr * Math.sin(theta);
+                        z = (Math.random() - 0.5) * 20;
+                        // Purple/Magenta theme
+                        color.setHSL(0.7 + Math.random() * 0.15, 0.8, 0.6);
+                        break;
+
+                    case Shapes.FIREWORKS:
+                        // Initially clustered, will expand rapidly via code later, 
+                        // but here we define the 'exploded' state target
+                        const r3 = Math.pow(Math.random(), 0.5) * 150; 
+                        [x, y, z] = randomSpherePoint(0, 0, 0, r3);
+                        // Add some gravity sag
+                        y -= (Math.random() * 50);
+                        // Multi-color
+                        color.setHSL(Math.random(), 0.9, 0.6);
+                        break;
+
+                    case Shapes.UNIVERSE:
+                        // Spiral Galaxy with central core and spiral arms
+                        if (i < PARTICLE_COUNT * 0.25) {
+                            // Bright galactic bulge (warm yellow/white)
+                            const rCore = Math.pow(Math.random(), 2) * 35;
+                            [x, y, z] = randomSpherePoint(0, 0, 0, rCore);
+                            // Flatten bulge along the Y plane
+                            y *= 0.5;
+                            color.setHSL(0.08 + Math.random() * 0.05, 0.95, 0.65 + Math.random() * 0.25);
+                        } else {
+                            // Two major spiral arms
+                            const arm = i % 2;
+                            const armAngleOffset = arm * Math.PI;
+                            
+                            // Distance from galactic center
+                            const rArm = 30 + Math.pow(Math.random(), 1.25) * 110;
+                            
+                            // Logarithmic winding rate (spiral twist factor)
+                            const twist = 3.2;
+                            const angle = (rArm / 140) * twist * Math.PI + armAngleOffset;
+                            
+                            // Star arm distribution dispersion
+                            const dispersionX = (Math.random() - 0.5) * (15 + rArm * 0.08);
+                            const dispersionY = (Math.random() - 0.5) * (4 + rArm * 0.02);
+                            const dispersionZ = (Math.random() - 0.5) * (15 + rArm * 0.08);
+                            
+                            x = Math.cos(angle) * rArm + dispersionX;
+                            y = dispersionY;
+                            z = Math.sin(angle) * rArm + dispersionZ;
+                            
+                            // Tilt the galaxy disk slightly for a classic isometric perspective
+                            const tiltAngle = 0.35; // radians
+                            const tempY = y * Math.cos(tiltAngle) - z * Math.sin(tiltAngle);
+                            const tempZ = y * Math.sin(tiltAngle) + z * Math.cos(tiltAngle);
+                            y = tempY;
+                            z = tempZ;
+
+                            // Nebula arm gradients (magenta and cyan/blue)
+                            if (Math.random() > 0.45) {
+                                // Electric Cyan
+                                color.setHSL(0.52 + Math.random() * 0.08, 0.95, 0.55 + Math.random() * 0.2);
+                            } else {
+                                // Cosmic Pink/Purple
+                                color.setHSL(0.85 + Math.random() * 0.1, 0.95, 0.55 + Math.random() * 0.25);
+                            }
+                        }
+                        break;
+                }
+
+                tempPositions[i3] = x;
+                tempPositions[i3 + 1] = y;
+                tempPositions[i3 + 2] = z;
+                
+                tempColors[i3] = color.r;
+                tempColors[i3 + 1] = color.g;
+                tempColors[i3 + 2] = color.b;
+            }
+
+            return { positions: tempPositions, colors: tempColors };
+        }
+
+        // Initialize first shape
+        const initShape = generateShape(currentShapeIdx);
+        targetPositions.set(initShape.positions);
+        targetColors.set(initShape.colors);
+
+        // Start particles scattered for intro effect
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+            positions[i*3] = (Math.random() - 0.5) * 1000;
+            positions[i*3+1] = (Math.random() - 0.5) * 1000;
+            positions[i*3+2] = (Math.random() - 0.5) * 1000;
+            
+            colors[i*3] = targetColors[i*3];
+            colors[i*3+1] = targetColors[i*3+1];
+            colors[i*3+2] = targetColors[i*3+2];
+            
+            sizes[i] = Math.random() * 2 + 1.0;
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+        // Custom Shader Material for better glowing dots
+        const vertexShader = `
+            attribute float size;
+            varying vec3 vColor;
+            void main() {
+                vColor = color;
+                vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                gl_PointSize = size * (300.0 / -mvPosition.z);
+                gl_Position = projectionMatrix * mvPosition;
+            }
+        `;
+
+        const fragmentShader = `
+            varying vec3 vColor;
+            void main() {
+                // Circular particle
+                float dist = length(gl_PointCoord - vec2(0.5));
+                if (dist > 0.5) discard;
+                
+                // Soft edge glow
+                float alpha = 1.0 - (dist * 2.0);
+                alpha = pow(alpha, 1.5);
+                
+                gl_FragColor = vec4(vColor, alpha);
+            }
+        `;
+
+        const material = new THREE.ShaderMaterial({
+            uniforms: {
+                color: { value: new THREE.Color(0xffffff) }
+            },
+            vertexShader: vertexShader,
+            fragmentShader: fragmentShader,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            vertexColors: true
+        });
+
+        const particleSystem = new THREE.Points(geometry, material);
+        scene.add(particleSystem);
+
+        // --- INTERACTION STATE ---
+        let targetRotationX = 0;
+        let targetRotationY = 0;
+        let targetExpansion = 1.0;
+        let currentExpansion = 1.0;
+        
+        let lastPinchTime = 0;
+        const PINCH_COOLDOWN = 1000; // ms
+        let useMouseFallback = false;
+        
+        // --- MEDIAPIPE HANDS SETUP ---
+        const videoElement = document.getElementsByClassName('input_video')[0];
+        const canvasElement = document.getElementById('output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        
+        const statusDot = document.getElementById('cam-status');
+        const statusText = document.getElementById('status-text');
+        const shapeDisplay = document.getElementById('current-shape-display');
+        const camToggleBtn = document.getElementById('cam-toggle-btn');
+
+        let cameraStream = null;
+        let isCameraOn = false;
+
+        function onResults(results) {
+            if (!isCameraOn) return;
+
+            // Setup canvas dimensions to match video stream for accurate drawing
+            if (canvasElement.width !== videoElement.videoWidth && videoElement.videoWidth > 0) {
+                canvasElement.width = videoElement.videoWidth;
+                canvasElement.height = videoElement.videoHeight;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+                // Smoothly return to default state if hand lost
+                targetRotationX *= 0.95;
+                targetRotationY *= 0.95;
+                targetExpansion = 1.0;
+                canvasCtx.restore();
+                return;
+            }
+
+            const landmarks = results.multiHandLandmarks[0]; // Primary hand
+
+            // 1. Calculate Hand Position (for Rotation)
+            const handCenterX = (landmarks[0].x + landmarks[9].x) / 2;
+            const handCenterY = (landmarks[0].y + landmarks[9].y) / 2;
+            
+            // Map 0-1 (screen space) to rotation angles. Mirror X for natural feel.
+            targetRotationY = (handCenterX - 0.5) * Math.PI * 1.5 * -1; 
+            targetRotationX = (handCenterY - 0.5) * Math.PI * 1.5;
+
+            // 2. Detect Pinch (Thumb tip 4 to Index tip 8)
+            const thumbTip = landmarks[4];
+            const indexTip = landmarks[8];
+            const pinchDist = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+            
+            const now = Date.now();
+            const isPinching = pinchDist < 0.04;
+            // Threshold for pinch (~0.05 in normalized coords)
+            if (isPinching && (now - lastPinchTime) > PINCH_COOLDOWN) {
+                lastPinchTime = now;
+                cycleShape();
+            }
+
+            // Draw the hand landmarks on the camera view for visual feedback
+            const trackingColor = isPinching ? '#ff3366' : '#00ffcc'; // Pink on pinch, Cyan normally
+            
+            // Access HAND_CONNECTIONS safely from window object
+            const connections = window.HAND_CONNECTIONS;
+
+            if (window.drawConnectors && window.drawLandmarks && connections) {
+                window.drawConnectors(canvasCtx, landmarks, connections, {color: trackingColor, lineWidth: 3});
+                window.drawLandmarks(canvasCtx, landmarks, {color: '#ffffff', lineWidth: 1, radius: 3});
+            }
+
+            // 3. Detect Hand Openness (Expansion)
+            const tips = [4, 8, 12, 16, 20];
+            let totalDist = 0;
+            tips.forEach(tipIdx => {
+                totalDist += Math.hypot(landmarks[tipIdx].x - landmarks[0].x, landmarks[tipIdx].y - landmarks[0].y);
+            });
+            const avgDist = totalDist / tips.length;
+            
+            // Map avgDist (approx 0.1 closed to 0.6 open) to expansion scale (0.5 to 2.5)
+            let normalizedOpenness = (avgDist - 0.15) / (0.45 - 0.15);
+            normalizedOpenness = Math.max(0, Math.min(1, normalizedOpenness)); 
+            
+            targetExpansion = 0.5 + (normalizedOpenness * 2.0);
+            
+            if (normalizedOpenness > 0.9) {
+               targetExpansion += (Math.random() * 0.1);
+            }
+            
+            canvasCtx.restore();
+        }
+
+        function cycleShape() {
+            currentShapeIdx = (currentShapeIdx + 1) % Object.keys(Shapes).length;
+            const newShapeData = generateShape(currentShapeIdx);
+            targetPositions.set(newShapeData.positions);
+            targetColors.set(newShapeData.colors);
+            shapeDisplay.innerText = ShapeNames[currentShapeIdx];
+            
+            // Visual feedback on UI
+            shapeDisplay.style.transform = "scale(1.2)";
+            setTimeout(() => shapeDisplay.style.transform = "scale(1)", 200);
+            
+            // If changing to fireworks, simulate explosion from center
+            if(currentShapeIdx === Shapes.FIREWORKS) {
+                for (let i = 0; i < PARTICLE_COUNT; i++) {
+                    positions[i*3] = (Math.random() - 0.5) * 10;
+                    positions[i*3+1] = (Math.random() - 0.5) * 10;
+                    positions[i*3+2] = (Math.random() - 0.5) * 10;
+                }
+            }
+        }
+
+        const hands = new Hands({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+        
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+        
+        hands.onResults(onResults);
+
+        // Manually pipe video frames into MediaPipe using a clean loop
+        let lastVideoTime = -1;
+        async function processVideo() {
+            if (!isCameraOn) return;
+            if (videoElement.currentTime !== lastVideoTime) {
+                lastVideoTime = videoElement.currentTime;
+                try {
+                    await hands.send({image: videoElement});
+                } catch (e) {
+                    console.error("Error processing video frame:", e);
+                }
+            }
+            requestAnimationFrame(processVideo);
+        }
+
+        async function startCamera() {
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: 640, height: 480, facingMode: "user" }
+                });
+                videoElement.srcObject = cameraStream;
+                
+                videoElement.onloadedmetadata = () => {
+                    videoElement.play();
+                    isCameraOn = true;
+                    useMouseFallback = false;
+                    statusDot.className = "dot active";
+                    statusDot.style.background = "";
+                    statusDot.style.boxShadow = "";
+                    statusText.innerText = "Tracking Active";
+                    camToggleBtn.innerHTML = "<span>🛑</span> Stop Camera";
+                    camToggleBtn.style.borderColor = "rgba(255, 51, 102, 0.4)";
+                    requestAnimationFrame(processVideo);
+                };
+            } catch (err) {
+                isCameraOn = false;
+                useMouseFallback = true;
+                statusText.innerText = "Camera Failed. Mouse Fallback Active (Click: Shape, Move: Rotate, Scroll: Expand)";
+                statusDot.className = "dot";
+                statusDot.style.background = "#ffaa00";
+                statusDot.style.boxShadow = "0 0 10px #ffaa00";
+                camToggleBtn.innerHTML = "<span>⚠️</span> Cam Error";
+                camToggleBtn.style.borderColor = "#ffaa00";
+                console.error("Camera error:", err);
+            }
+        }
+
+        async function toggleCamera() {
+            if (isCameraOn) {
+                // Shut down active track cleanly
+                isCameraOn = false;
+                if (cameraStream) {
+                    cameraStream.getTracks().forEach(track => track.stop());
+                    cameraStream = null;
+                }
+                videoElement.srcObject = null;
+                
+                // Clear the overlays
+                canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+                
+                // Fallback to mouse
+                useMouseFallback = true;
+                
+                // Update styling & state
+                statusDot.className = "dot";
+                statusDot.style.background = "#ff3366";
+                statusDot.style.boxShadow = "0 0 10px #ff3366";
+                statusText.innerText = "Camera Off. Mouse Fallback Active (Click: Shape, Move: Rotate, Scroll: Expand)";
+                camToggleBtn.innerHTML = "<span>🎥</span> Start Camera";
+                camToggleBtn.style.borderColor = "rgba(255, 255, 255, 0.25)";
+            } else {
+                camToggleBtn.innerHTML = "<span>⏳</span> Connecting...";
+                await startCamera();
+            }
+        }
+
+        camToggleBtn.addEventListener('click', toggleCamera);
+
+        // Start standard video stream upon load
+        startCamera();
+
+        // --- MOUSE FALLBACK EVENTS ---
+        window.addEventListener('mousemove', (e) => {
+            if (!useMouseFallback) return;
+            const normalizedX = e.clientX / window.innerWidth;
+            const normalizedY = e.clientY / window.innerHeight;
+            targetRotationY = (normalizedX - 0.5) * Math.PI * 1.5 * -1; 
+            targetRotationX = (normalizedY - 0.5) * Math.PI * 1.5;
+        });
+
+        window.addEventListener('mousedown', (e) => {
+            if (!useMouseFallback) return;
+            const now = Date.now();
+            if ((now - lastPinchTime) > PINCH_COOLDOWN) {
+                lastPinchTime = now;
+                cycleShape();
+            }
+        });
+
+        window.addEventListener('wheel', (e) => {
+            if (!useMouseFallback) return;
+            targetExpansion += e.deltaY * -0.002;
+            targetExpansion = Math.max(0.5, Math.min(3.0, targetExpansion));
+        });
+
+        // --- ANIMATION LOOP ---
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            
+            // Smoothly interpolate expansion
+            currentExpansion += (targetExpansion - currentExpansion) * delta * 5.0;
+
+            // Smoothly interpolate rotation of the whole system
+            particleSystem.rotation.x += (targetRotationX - particleSystem.rotation.x) * delta * 3.0;
+            particleSystem.rotation.y += (targetRotationY - particleSystem.rotation.y) * delta * 3.0;
+            
+            // Add a slow idle rotation
+            particleSystem.rotation.y += delta * 0.1;
+            particleSystem.rotation.z += delta * 0.05;
+
+            // Morph particles
+            const posAttr = geometry.attributes.position;
+            const colAttr = geometry.attributes.color;
+            
+            // Morph speed varies by shape
+            let morphSpeed = delta * 3.0; 
+            if (currentShapeIdx === Shapes.FIREWORKS) morphSpeed = delta * 8.0; // Fast explosion
+
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                let i3 = i * 3;
+                
+                // Calculate expanded target position
+                const tx = targetPositions[i3] * currentExpansion;
+                const ty = targetPositions[i3 + 1] * currentExpansion;
+                const tz = targetPositions[i3 + 2] * currentExpansion;
+
+                // Move current position towards expanded target position
+                posAttr.array[i3] += (tx - posAttr.array[i3]) * morphSpeed;
+                posAttr.array[i3 + 1] += (ty - posAttr.array[i3 + 1]) * morphSpeed;
+                posAttr.array[i3 + 2] += (tz - posAttr.array[i3 + 2]) * morphSpeed;
+
+                // Morph colors
+                colAttr.array[i3] += (targetColors[i3] - colAttr.array[i3]) * morphSpeed * 2.0;
+                colAttr.array[i3 + 1] += (targetColors[i3 + 1] - colAttr.array[i3 + 1]) * morphSpeed * 2.0;
+                colAttr.array[i3 + 2] += (targetColors[i3 + 2] - colAttr.array[i3 + 2]) * morphSpeed * 2.0;
+            }
+
+            posAttr.needsUpdate = true;
+            colAttr.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        // Handle Window Resize
+        window.addEventListener('resize', onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
